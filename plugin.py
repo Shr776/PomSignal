@@ -12,7 +12,7 @@ from Components.config import config, configfile, ConfigSubsection, ConfigSelect
 from Plugins.Plugin import PluginDescriptor
 from Screens.Screen import Screen
 
-VERSION = "7.3"
+VERSION = "7.4"
 STYLES = layout.ORDER
 EXTRA = ("now", "next", "date", "sid", "vpid", "apid", "pcr", "pmt", "tsid", "onid", "fps", "codec", "crypt",
          "pilot", "rolloff", "band", "locktime")
@@ -36,6 +36,7 @@ THEMES.update({"Champagne": ("0c0907", "18110d", "ffecc8", "d6b478", "d6b478", "
                "Sapphire": ("060a12", "0a0f1b", "d7f0ff", "becadc", "3caaff", "7dffd0"),
                "Ruby": ("10050a", "1b090d", "ffe1e1", "c8bebe", "ff2846", "9dff8a")})
 
+
 def make_skin(style, theme="Neon"):
     return pro.skin(style, theme, THEMES[theme])
 
@@ -56,6 +57,7 @@ class PomSignalScreen(Screen):
         self.style = style
         self.history = [0] * BARS
         self.peak = 0.0
+        self._last_snr = None
         for name in ("channel", "sat", "lock", "freq", "pol", "sr", "fec", "system",
                      "mod", "snr", "agc", "db", "ber", "summary", "peak",
                      "provider", "clock", "tuner", "res", "pids", "stats", "picon_txt", "provlogo_txt", "satlogo_txt") + EXTRA:
@@ -85,12 +87,17 @@ class PomSignalScreen(Screen):
             "cancel": self.close, "ok": self.next_style, "blue": self.next_style}, -1)
         self.timer = eTimer()
         self.timer.callback.append(self.refresh)
+        self.epg_timer = eTimer()
+        self.epg_timer.callback.append(self.refresh_epg)
         self.onLayoutFinish.append(self.start)
         self.onClose.append(self.timer.stop)
+        self.onClose.append(self.epg_timer.stop)
 
     def start(self):
         self.refresh()
-        self.timer.start(700, False)
+        self.refresh_epg()
+        self.timer.start(1500, False)
+        self.epg_timer.start(15000, False)
 
     def next_style(self):
         self.close((STYLES[(STYLES.index(self.style) + 1) % len(STYLES)], self.theme))
@@ -163,9 +170,11 @@ class PomSignalScreen(Screen):
         self.refresh_pro(db)
         if "digits" in layout.LAYOUTS[self.style]:
             self.draw_digits(db)
-        self.history = self.history[1:] + [snr]
-        for i, value in enumerate(self.history):
-            self["g%d" % i].setValue(value)
+        if snr != self._last_snr:
+            self._last_snr = snr
+            self.history = self.history[1:] + [snr]
+            for i, value in enumerate(self.history):
+                self["g%d" % i].setValue(value)
 
 
 def extra_info(self):
@@ -227,9 +236,17 @@ def refresh_pro(self, db):
         self.locked_at = self.locked_at or time.time()
         secs = int(time.time() - self.locked_at)
         self["locktime"].setText("Locked %02d:%02d:%02d" % (secs // 3600, secs // 60 % 60, secs % 60))
-    show_epg(self, playing)
     w, h = info.getInfo(I.sVideoWidth), info.getInfo(I.sVideoHeight)
     self["res"].setText("%dx%d" % (w, h) if w > 0 and h > 0 else "-")
+
+
+def refresh_epg(self):
+    """EPG is refreshed by its own timer (15s), not on every signal tick."""
+    service = self.session.nav.getCurrentService()
+    if not service:
+        return
+    playing = self.session.nav.getCurrentlyPlayingServiceReference()
+    show_epg(self, playing)
 
 
 def show_satline(screen, info):
@@ -278,11 +295,13 @@ def show_epg(screen, ref):
 
 
 PomSignalScreen.refresh_pro = refresh_pro
+PomSignalScreen.refresh_epg = refresh_epg
 
 
 def draw_digits(self, db):
     if self.style in glyphs.SETS:
         return draw_slanted(self, db)
+    prefix = "xs"
     text = "%5.2f" % db if db is not None else "--.--"
     for i, char in enumerate(list(text) + ["dB"]):
         widget = self["dg%d" % i]
