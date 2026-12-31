@@ -4,18 +4,18 @@
 #   PomSignal Plugin Installer v1.0
 # ============================================================
 #
-#   Signal Finder for Enigma2
+#   Transponder and Signal Viewer for Enigma2
 #
 #   GitHub: https://github.com/Shr776/PomSignal
 #
-#   This installer reads the file list of the GitHub repository
-#   and installs EVERYTHING in it (root files, fonts/, images/,
-#   logos/ ...) with the same folder structure.
+#   Reads the GitHub repository tree and installs every file
+#   with the same folder structure (root files, fonts/ ...).
+#   Files added to GitHub later are installed automatically.
 # ============================================================
 
 # --- Settings ---
 PLUGIN_NAME="PomSignal"
-PLUGIN_VERSION="7.3"
+PLUGIN_VERSION="7.5"
 PLUGIN_DIR="/usr/lib/enigma2/python/Plugins/Extensions/PomSignal"
 GITHUB_USER="Shr776"
 GITHUB_REPO="PomSignal"
@@ -26,7 +26,7 @@ TEMP_DIR="/tmp/pomsignal_install"
 LOG_FILE="/tmp/pomsignal_install.log"
 
 # Files that must exist, otherwise the installation is aborted
-CRITICAL_FILES="__init__.py plugin.py"
+CRITICAL_FILES="__init__.py plugin.py version.txt"
 
 : > "$LOG_FILE"
 
@@ -74,16 +74,20 @@ if [ ! -s "$LIST_RAW" ]; then
     cat > "$LIST_RAW" <<'FALLBACK_EOF'
 __init__.py
 plugin.py
+update.py
+layout.py
 extra.py
 glyphs.py
-layout.py
 picons.py
 pro.py
 satname.py
+version.txt
 plugin.png
+fonts/Inter-Medium.otf
+fonts/Inter-Bold.otf
+fonts/Inter-ExtraBold.otf
+fonts/Cairo-Bold.ttf
 fonts/ChakraPetch-Bold.ttf
-images/bg_panel.png
-logos/PomSignal_logo.png
 FALLBACK_EOF
 fi
 
@@ -104,7 +108,6 @@ download_file() {
     local try=1
 
     mkdir -p "$(dirname "$dest")"
-    echo "  -> Downloading: $rel"
 
     while [ "$try" -le 3 ]; do
         rm -f "$dest"
@@ -124,15 +127,34 @@ download_file() {
     return 1
 }
 
+# --- Files whose name is worth showing (the rest only update the percentage) ---
+is_important() {
+    case "$1" in
+        __init__.py|plugin.py|version.txt|update.py|installer.sh) return 0 ;;
+        fonts/*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
 # --- Download everything ---
 echo ">>> Downloading plugin files..."
 OK_COUNT=0
 FAILED_COUNT=0
 FAILED_LIST=""
+INDEX=0
 : > "$TEMP_DIR/ok.txt"
 
 while IFS= read -r rel; do
     [ -z "$rel" ] && continue
+    INDEX=$((INDEX + 1))
+
+    PERCENT=$((INDEX * 100 / TOTAL))
+    printf "\r[ %3d%% ]  %d/%d  " "$PERCENT" "$INDEX" "$TOTAL"
+
+    if is_important "$rel"; then
+        printf "\n  -> %s\n" "$rel"
+    fi
+
     if download_file "$rel"; then
         OK_COUNT=$((OK_COUNT + 1))
         echo "$rel" >> "$TEMP_DIR/ok.txt"
@@ -142,6 +164,8 @@ while IFS= read -r rel; do
       - $rel"
     fi
 done < "$LIST"
+
+printf "\n\n"
 
 # --- Abort if a critical file is missing ---
 for cf in $CRITICAL_FILES; do
@@ -182,7 +206,7 @@ rm -rf "$PLUGIN_DIR/__pycache__" 2>/dev/null
 find "$PLUGIN_DIR" -type d -exec chmod 755 {} \; 2>/dev/null
 find "$PLUGIN_DIR" -type f -exec chmod 644 {} \; 2>/dev/null
 
-# --- Verify ---
+# --- Verify that every downloaded file really landed in the plugin folder ---
 MISSING=0
 while IFS= read -r rel; do
     [ -z "$rel" ] && continue
@@ -198,11 +222,13 @@ else
     echo "    [OK] All downloaded files verified"
 fi
 
+# --- Show version ---
+NEW_VERSION=$(cat "$PLUGIN_DIR/version.txt" 2>/dev/null | head -n 1)
 echo ""
 echo "=========================================="
 echo "  [OK] PomSignal installed successfully!"
 echo "=========================================="
-echo "  Version: $PLUGIN_VERSION"
+echo "  Version: $NEW_VERSION"
 echo "  Path: $PLUGIN_DIR"
 echo "  Files: $OK_COUNT"
 echo ""
@@ -230,7 +256,7 @@ echo ""
 rm -rf "$TEMP_DIR"
 
 # ============================================================
-# BIG ASCII TEXT FOOTER
+# BIG ASCII TEXT FOOTER (Slim, Centered & Spaced)
 # ============================================================
 echo ""
 echo ""
@@ -258,9 +284,15 @@ echo ""
 echo ""
 echo "   [OK] Restarting now!"
 
+# --- Restart Flag ---
+if [ -f /tmp/pomsignal_from_plugin ]; then
+    echo ">>> Restart flag created for plugin update"
+    touch /tmp/pomsignal_need_restart
+fi
+
 # --- Restart Enigma2 ---
 if [ -f /tmp/pomsignal_from_plugin ]; then
-    touch /tmp/pomsignal_need_restart
+    :
 else
     echo ">>> Restarting Enigma2..."
     init 4 >/dev/null 2>&1
