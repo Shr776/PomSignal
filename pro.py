@@ -63,5 +63,8 @@ def skin(style, theme, colors):
         i += 40 - len(lay["hist"])
         out.append('<widget name="g%d" position="%d,%d" size="%d,%d" orientation="orBottomToTop" '
                    'foregroundColor="%s" backgroundColor="%s" zPosition="4"/>' % (i, x, y, w, h, lay["histcolors"][i - 40 + len(lay["hist"])] if "histcolors" in lay else snr, card))
+    out.append('<widget name="update_notice" position="1400,20" size="500,40" '
+               'font="PomB;24" foregroundColor="#00ff2a" halign="right" '
+               'valign="center" transparent="1" zPosition="6"/>')
     return '<screen position="0,0" size="1920,1080" flags="wfNoBorder" backgroundColor="%s">%s</screen>' % (
         "#ff000000" if lay["clear"] else bg, "".join(out))
