@@ -4,7 +4,7 @@ import time
 from enigma import ePoint, eSize, eTimer, eEPGCache, iServiceInformation as I, eDVBFrontendParametersSatellite as SP
 from Components.Pixmap import Pixmap
 from Tools.LoadPixmap import LoadPixmap
-from . import pro, layout, picons, glyphs, satname
+from . import pro, layout, picons, glyphs, satname, update
 from Components.ActionMap import ActionMap
 from Components.Label import Label
 from Components.ProgressBar import ProgressBar
@@ -58,10 +58,12 @@ class PomSignalScreen(Screen):
         self.history = [0] * BARS
         self.peak = 0.0
         self._last_snr = None
+        self.update_available = None
         for name in ("channel", "sat", "lock", "freq", "pol", "sr", "fec", "system",
                      "mod", "snr", "agc", "db", "ber", "summary", "peak",
                      "provider", "clock", "tuner", "res", "pids", "stats", "picon_txt", "provlogo_txt", "satlogo_txt") + EXTRA:
             self[name] = Label("-")
+        self["update_notice"] = Label("")
         self["dial"] = Pixmap()
         for i in range(6):
             self["dg%d" % i] = Pixmap()
@@ -84,7 +86,8 @@ class PomSignalScreen(Screen):
         self.locked_at = None
         self["actions"] = ActionMap(["OkCancelActions", "ColorActions", "DirectionActions"], {
             "left": lambda: self.zap(False), "right": lambda: self.zap(True),
-            "cancel": self.close, "ok": self.next_style, "blue": self.next_style}, -1)
+            "cancel": self.close, "ok": self.next_style, "blue": self.next_style,
+            "yellow": self.open_update}, -1)
         self.timer = eTimer()
         self.timer.callback.append(self.refresh)
         self.epg_timer = eTimer()
@@ -98,6 +101,15 @@ class PomSignalScreen(Screen):
         self.refresh_epg()
         self.timer.start(1500, False)
         self.epg_timer.start(15000, False)
+        update.check_async(self._on_update_result)
+
+    def _on_update_result(self, info):
+        if info and info.has_update:
+            self.update_available = info
+            self["update_notice"].setText("Update %s available - YELLOW: update" % info.version)
+
+    def open_update(self):
+        self.session.open(update.UpdateScreen, self.update_available)
 
     def next_style(self):
         self.close((STYLES[(STYLES.index(self.style) + 1) % len(STYLES)], self.theme))
